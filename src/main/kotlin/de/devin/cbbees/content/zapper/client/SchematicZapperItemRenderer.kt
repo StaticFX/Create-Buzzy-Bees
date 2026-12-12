@@ -40,10 +40,11 @@ class SchematicZapperItemRenderer : ZapperItemRenderer() {
 
         renderer.renderSolid(model.originalModel, light)
 
-        val player = Minecraft.getInstance().player ?: return
-        val mainHand = player.mainHandItem == stack
-        val held = mainHand || player.offhandItem == stack
-        val animation = getAnimationProgress(pt, player.mainArm == HumanoidArm.LEFT, mainHand)
+        // Without a player (e.g. on the title screen) the zapper is drawn as if nobody holds it
+        val player = Minecraft.getInstance().player
+        val mainHand = player?.mainHandItem == stack
+        val held = mainHand || player?.offhandItem == stack
+        val animation = if (player == null) 0f else getAnimationProgress(pt, player.mainArm == HumanoidArm.LEFT, mainHand)
 
         val multiplier = if (held) animation else Mth.sin(worldTime * 5)
         val intensity = (15 * Mth.clamp(multiplier, 0f, 1f)).toInt()

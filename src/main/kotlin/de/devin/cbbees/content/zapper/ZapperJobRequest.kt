@@ -1,7 +1,11 @@
 package de.devin.cbbees.content.zapper
 
 import com.simibubi.create.content.schematics.requirement.ItemRequirement
+import com.simibubi.create.foundation.utility.BlockHelper
 import de.devin.cbbees.content.domain.beehive.BeeHive
+import de.devin.cbbees.content.domain.history.BlockSnapshot
+import de.devin.cbbees.content.domain.history.HistoryEntry
+import de.devin.cbbees.content.domain.history.JobHistory
 import de.devin.cbbees.content.domain.job.BeeJob
 import de.devin.cbbees.content.domain.job.BeeJobRequest
 import de.devin.cbbees.content.domain.job.JobType
@@ -15,8 +19,10 @@ import net.minecraft.nbt.CompoundTag
 import net.minecraft.network.chat.Component
 import net.minecraft.server.level.ServerPlayer
 import net.minecraft.world.level.Level
+import net.minecraft.world.level.block.Blocks
 import net.minecraft.world.level.block.LiquidBlock
 import net.minecraft.world.level.block.state.BlockState
+import java.util.UUID
 
 class ZapperJobRequest(
     private val origin: BlockPos,
@@ -40,6 +46,22 @@ class ZapperJobRequest(
 
         player.displayClientMessage(Component.translatable("cbbees.zapper.nothing_to_do"), true)
         return false
+    }
+
+    /** Creative players skip the bees: the edits are applied right away and can be undone like a job. */
+    fun applyNow(player: ServerPlayer) {
+        if (!validate(player)) return
+
+        val level = player.serverLevel()
+        val entry = HistoryEntry(UUID.randomUUID(), jobType(), level.dimension())
+        changes.forEach { (pos, target) ->
+            val before = BlockSnapshot.capture(level, pos)
+            if (target.isAir) level.setBlockAndUpdate(pos, Blocks.AIR.defaultBlockState())
+            else BlockHelper.placeSchematicBlock(level, target, pos, null, paintData?.takeIf { target == paint }?.copy())
+            entry.record(pos, before, BlockSnapshot.capture(level, pos))
+        }
+
+        if (entry.changes.isNotEmpty()) JobHistory.of(player).pushUndo(entry, clearRedo = true)
     }
 
     override fun generateTasks(

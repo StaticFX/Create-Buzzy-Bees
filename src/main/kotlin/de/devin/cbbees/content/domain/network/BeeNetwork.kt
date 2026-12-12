@@ -2,6 +2,8 @@ package de.devin.cbbees.content.domain.network
 
 import de.devin.cbbees.compat.sable.worldDistanceSqr
 import de.devin.cbbees.CreateBuzzyBeez
+import de.devin.cbbees.content.domain.action.ToolUsingAction.Companion.isUsableTool
+import de.devin.cbbees.content.domain.action.ToolUsingAction.Companion.usesLeft
 import de.devin.cbbees.content.domain.beehive.BeeHive
 import de.devin.cbbees.content.domain.beehive.PortableBeeHive
 import de.devin.cbbees.content.domain.logistics.DockPort
@@ -12,6 +14,7 @@ import de.devin.cbbees.content.domain.logistics.TransportPort
 import de.devin.cbbees.content.domain.network.topology.NetworkTopology
 import de.devin.cbbees.content.domain.task.TaskBatch
 import net.minecraft.core.BlockPos
+import net.minecraft.world.item.Item
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.level.block.entity.BlockEntity
 import net.neoforged.neoforge.fluids.FluidStack
@@ -184,12 +187,13 @@ class BeeNetwork(
         }
     }
 
-    fun findDropOff(stack: ItemStack, beeHiveId: UUID? = null): LogisticsPort? {
+    /** The port to drop [stack] off at: highest priority first, then the one closest to [near]. */
+    fun findDropOff(stack: ItemStack, beeHiveId: UUID? = null, near: BlockPos? = null): LogisticsPort? {
         return ports.filter {
             it.isValidForDropOff()
                     && (stack.isEmpty || it.testFilter(stack))
                     && (beeHiveId == null || it !is PortableBeeHive || it.id == beeHiveId)
-        }.maxByOrNull { it.priority() }
+        }.minWithOrNull(compareByDescending<LogisticsPort> { it.priority() }.thenBy { it.detour(near, null) })
     }
 
     fun findAvailableProvider(
@@ -214,6 +218,20 @@ class BeeNetwork(
             )
         }
             .sortedWith(compareByDescending<LogisticsPort> { it.priority() }.thenBy { it.detour(from, to) })
+    }
+
+    /**
+     * A single [item] tool some port can hand out, worn or fresh: the most worn one that still lasts [uses] uses,
+     * so half-used tools get used up first, or else the one that lasts longest.
+     */
+    fun findTool(item: Item, uses: Int = 1, excludeBeeId: UUID? = null): ItemStack? {
+        val tools = ports.filter { it.isValidForPickup() }.distinct().flatMap { port ->
+            port.storage()?.stacks().orEmpty()
+                .filter { it.isUsableTool(item) }
+                .map { it.copyWithCount(1) }
+                .filter { port.testFilter(it) && port.hasAvailableItemStack(it, excludeBeeId) }
+        }
+        return tools.filter { it.usesLeft() >= uses }.minByOrNull { it.usesLeft() } ?: tools.maxByOrNull { it.usesLeft() }
     }
 
     private fun LogisticsPort.detour(from: BlockPos?, to: BlockPos?): Double =

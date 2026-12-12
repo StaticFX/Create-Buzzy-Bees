@@ -16,8 +16,11 @@ import de.devin.cbbees.content.bee.flight.checkpoint.PickupTransport
 import de.devin.cbbees.content.bee.flight.checkpoint.RechargeSpring
 import de.devin.cbbees.content.bee.flight.checkpoint.ResumeConstruction
 import de.devin.cbbees.content.bee.server.BeeType
+import de.devin.cbbees.content.bee.debug.TripLog
 import de.devin.cbbees.content.bee.server.ServerBeeData
 import de.devin.cbbees.content.domain.action.ItemConsumingAction
+import de.devin.cbbees.content.domain.action.ToolUsingAction
+import de.devin.cbbees.content.domain.action.ToolUsingAction.Companion.isUsableTool
 import de.devin.cbbees.content.domain.action.impl.DropOffItemsAction
 import de.devin.cbbees.content.domain.action.impl.PlaceFluidAction
 import de.devin.cbbees.content.domain.action.impl.RemoveBlockAction
@@ -207,7 +210,7 @@ object FlightPlanComputer {
 
     private fun buildRawConstructionCheckpoints(bee: ServerBeeData, batch: TaskBatch, network: BeeNetwork): List<Checkpoint>? = buildList {
         add(Checkpoint(bee.blockPosition(), FlyThrough))
-        val missing = computeMissingItems(bee, batch)
+        val missing = computeMissingItems(bee, batch) + computeMissingTools(bee, batch, network)
         if (missing.isNotEmpty()) {
             val nextStop = batch.getRemainingTasks().firstOrNull()?.targetPos ?: batch.targetPosition
             val provider = findBestProvider(network, missing, bee.id, bee.blockPosition(), nextStop) ?: return null
@@ -225,7 +228,7 @@ object FlightPlanComputer {
             when (action) {
                 is DropOffItemsAction -> {
                     val dropPos = findFluidDropOff(batch, network)?.gatherPos()
-                        ?: network.findDropOff(ItemStack.EMPTY, bee.hiveId)?.pos?.above()
+                        ?: network.findDropOff(ItemStack.EMPTY, bee.hiveId, near = lastCheckpointPos)?.pos?.above()
                         ?: task.targetPos
                     add(Checkpoint(dropPos, ExecuteBeeAction(action, task), clientPauseTicks = DROP_OFF_PAUSE_TICKS))
                     lastCheckpointPos = dropPos
@@ -251,7 +254,7 @@ object FlightPlanComputer {
         add(Checkpoint(lastCheckpointPos, CheckForNextWork()))
         val hiveApproach = bee.hiveInstance?.approachPos() ?: (bee.hivePos ?: bee.blockPosition()).above()
         add(Checkpoint(hiveApproach, EnterHive()))
-    }
+    }.also { TripLog.planned(bee, batch, it, network) }
 
     private fun buildRawTransportCheckpoints(bee: ServerBeeData, task: TransportTask) = buildList {
         add(Checkpoint(bee.blockPosition(), FlyThrough))
@@ -413,6 +416,15 @@ object FlightPlanComputer {
         }
         return totalRequired.map { (key, count) -> key.stack.copy().also { it.count = count } }
     }
+
+    /** Tools the bee doesn't carry yet, each resolved to a stack in storage so a worn one can be picked up too. */
+    private fun computeMissingTools(bee: ServerBeeData, batch: TaskBatch, network: BeeNetwork): List<ItemStack> =
+        batch.getRemainingTasks()
+            .flatMap { (it.action as? ToolUsingAction)?.tools.orEmpty() }
+            .groupingBy { it }
+            .eachCount()
+            .filterKeys { item -> bee.getInventoryContents().none { it.isUsableTool(item) } }
+            .map { (item, uses) -> network.findTool(item, uses, bee.id) ?: ItemStack(item) }
 
     private fun computeMissingFluid(bee: ServerBeeData, batch: TaskBatch): FluidStack {
         val required = batch.getRemainingTasks().firstNotNullOfOrNull { it.action as? PlaceFluidAction }?.fluid

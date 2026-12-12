@@ -44,7 +44,8 @@ class SchematicZapperItem(properties: Properties) : WorldshaperItem(properties) 
 
         PlacementPatterns.applyPattern(shot.positions, item, level.random)
         val edits = ShapingTools.of(shot.tool).plan(level, shot.positions, shot.face, stateToUse)
-        ZapperJobRequest(shot.origin, edits, stateToUse, data).submit(serverPlayer)
+        val request = ZapperJobRequest(shot.origin, edits, stateToUse, data)
+        if (player.isCreative) request.applyNow(serverPlayer) else request.submit(serverPlayer)
         return true
     }
 

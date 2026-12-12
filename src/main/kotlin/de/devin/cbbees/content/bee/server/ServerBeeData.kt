@@ -84,7 +84,7 @@ class ServerBeeData(
         val network = network()
         getInventoryContents().map(ItemStack::copy).forEach { stack ->
             removeFromInventory(stack, stack.count)
-            val rest = network?.findDropOff(stack, hiveId)?.addItemStack(stack) ?: stack
+            val rest = network?.findDropOff(stack, hiveId, near = blockPosition())?.addItemStack(stack) ?: stack
             if (!rest.isEmpty) _level.addFreshEntity(ItemEntity(_level, pos.x, pos.y, pos.z, rest))
         }
     }

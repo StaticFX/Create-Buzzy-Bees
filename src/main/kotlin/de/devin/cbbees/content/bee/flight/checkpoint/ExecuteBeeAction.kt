@@ -25,7 +25,7 @@ import net.minecraft.server.level.ServerLevel
  * @see de.devin.cbbees.content.domain.task.TaskBatch
  */
 class ExecuteBeeAction(
-    private val beeAction: BeeAction,
+    val beeAction: BeeAction,
     private val task: BeeTask,
 ) : CheckpointAction {
     private var activated = false

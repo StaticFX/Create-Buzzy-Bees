@@ -24,7 +24,7 @@ import net.minecraft.world.level.block.state.properties.DoubleBlockHalf
  * Create uses a three-pass system:
  * 1. **Normal blocks** (bottom-up): Solid support blocks placed first.
  * 2. **Deferred blocks**: Brittle/dependent blocks placed after all supports exist.
- * 3. **Entities**: Placed last (not yet handled).
+ * 3. **Entities**: Placed last, see [ENTITY_PLACEMENT_PHASE].
  *
  * This classifier adapts that approach for parallel bee placement by assigning
  * priority offsets that guarantee all normal blocks complete before deferred blocks begin.
@@ -84,6 +84,9 @@ object BlockPlacementClassifier {
 
     /** Follow-up work on finished blocks, such as forming a multiblock, waits until everything is placed. */
     const val FINISHING_PHASE = FLUID_PLACEMENT_PHASE + 1
+
+    /** Entities such as Super Glue or item frames come last, like on the Schematicannon, so the blocks they attach to exist. */
+    const val ENTITY_PLACEMENT_PHASE = FINISHING_PHASE + 1
 
     fun placementPhase(isFluid: Boolean): Int = if (isFluid) FLUID_PLACEMENT_PHASE else PLACEMENT_PHASE
 

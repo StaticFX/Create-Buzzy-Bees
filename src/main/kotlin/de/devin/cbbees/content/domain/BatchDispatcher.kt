@@ -3,6 +3,7 @@ package de.devin.cbbees.content.domain
 import de.devin.cbbees.compat.sable.worldDistanceSqr
 import de.devin.cbbees.content.bee.server.BeeType
 import de.devin.cbbees.content.domain.action.ItemConsumingAction
+import de.devin.cbbees.content.domain.action.ToolUsingAction
 import de.devin.cbbees.content.domain.action.impl.PlaceFluidAction
 import de.devin.cbbees.content.domain.beehive.BeeHive
 import de.devin.cbbees.content.domain.beehive.PortableBeeHive
@@ -16,6 +17,7 @@ import de.devin.cbbees.content.domain.task.TaskBatch
 import de.devin.cbbees.util.ItemStackKey
 import net.minecraft.core.BlockPos
 import net.minecraft.network.chat.Component
+import net.minecraft.world.item.Item
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.level.Level
 import net.minecraft.world.level.material.Fluid
@@ -75,9 +77,12 @@ object BatchDispatcher {
         var dispatched = 0
         for (network in networks) {
             val level = network.level ?: continue
+            val trips = TripEstimator(network, level)
             for (hive in network.hives) {
                 while (dispatched < limit && hive.hasFreeBee()) {
-                    val batch = search(open, network, hive.pos, level, cycle) { hive.canTake(network, it) } ?: break
+                    val batch = search(open, network, hive.pos, level, cycle) {
+                        hive.canTake(network, it) && !network.hasShorterTrip(hive, it, trips)
+                    } ?: break
                     val previousNetwork = batch.assignedNetworkId
                     batch.assignedNetworkId = network.id
                     if (!hive.acceptBatch(batch)) {
@@ -191,15 +196,32 @@ object BatchDispatcher {
         }
     }
 
+    /** Trips within this many blocks of each other count as equal, so hives don't trade batches over rounding. */
+    private const val SAME_TRIP = 1.0
+
     private fun BeeHive.hasFreeBee(): Boolean =
         getAvailableBeeCount() > 0 && getActiveBeeCount() < getBeeContext().maxActiveBees
 
     private fun BeeHive.canTake(network: BeeNetwork, batch: TaskBatch): Boolean =
         hasBeeOfType(batch.beeType) && network.canReach(this, batch.targetPosition) && (this !is PortableBeeHive || hasFuel())
 
+    /**
+     * Whether a bee of another hive in this network, with a bee to spare, would fly a shorter trip for [batch] than [hive]'s.
+     * Hives take their turn one after another, so without this the first one would take every batch it reaches,
+     * even ones right next to another hive. The better hive picks the batch up later in the same dispatch.
+     */
+    private fun BeeNetwork.hasShorterTrip(hive: BeeHive, batch: TaskBatch, trips: TripEstimator): Boolean {
+        // Compared by id: a multi-block hive shows up once per block
+        val others = hives.filter { it.id != hive.id && it.hasFreeBee() && it.canTake(this, batch) }
+        if (others.isEmpty()) return false
+        val own = trips.distance(hive, batch)
+        return others.any { trips.distance(it, batch) < own - SAME_TRIP }
+    }
+
     /** Asks the network's storages once per item and amount for the whole search. */
     private class MaterialCheck(private val network: BeeNetwork) {
         private val items = HashMap<Pair<ItemStackKey, Int>, Boolean>()
+        private val tools = HashMap<Item, Boolean>()
 
         fun availableFor(batch: TaskBatch, blockers: Blockers): Boolean {
             var available = true
@@ -207,6 +229,12 @@ object BatchDispatcher {
                 (task.action as? ItemConsumingAction)?.requiredItems?.forEach { stack ->
                     if (!items.getOrPut(ItemStackKey(stack) to stack.count) { network.findAvailableProvider(stack) != null }) {
                         blockers.missingItems.merge(ItemStackKey(stack), stack.count, Int::plus)
+                        available = false
+                    }
+                }
+                (task.action as? ToolUsingAction)?.tools?.forEach { tool ->
+                    if (!tools.getOrPut(tool) { network.findTool(tool) != null }) {
+                        blockers.missingItems.merge(ItemStackKey(ItemStack(tool)), 1, ::maxOf)
                         available = false
                     }
                 }

@@ -23,7 +23,7 @@ class DropOffItemsAction(initialPos: BlockPos) : BeeAction {
 
     override fun onActivate(worker: BeeWorker) {
         cachedWorker = worker
-        val port = worker.network()?.findDropOff(ItemStack.EMPTY, worker.hiveId)
+        val port = worker.network()?.findDropOff(ItemStack.EMPTY, worker.hiveId, near = worker.blockPosition())
         _pos = port?.pos ?: worker.blockPosition()
     }
 
@@ -38,7 +38,7 @@ class DropOffItemsAction(initialPos: BlockPos) : BeeAction {
         if (contents.isEmpty()) return true
 
         contents.forEach { item ->
-            val port = worker.network()?.findDropOff(item, worker.hiveId)
+            val port = worker.network()?.findDropOff(item, worker.hiveId, near = worker.blockPosition())
             if (port != null) {
                 val remainder = port.addItemStack(item.copy())
                 worker.removeFromInventory(item, item.count)

@@ -111,15 +111,14 @@ class TaskBatch(
         retryCount == 0 || currentTick - lastReleasedTick >= RETRY_COOLDOWN_TICKS
 
     fun release(resetNetwork: Boolean = true, gameTick: Long = 0L) {
-        currentIndex = 0
         assignedBeeId = null
-        tasks.forEach { it.release() }
+        resumeFromUnfinished()
         retryCount++
         lastReleasedTick = gameTick
-        if (retryCount >= MAX_RETRIES) {
-            status = TaskStatus.FAILED
-        } else {
-            status = TaskStatus.PENDING
+        status = when {
+            getRemainingTasks().isEmpty() -> TaskStatus.COMPLETED
+            retryCount >= MAX_RETRIES -> TaskStatus.FAILED
+            else -> TaskStatus.PENDING
         }
         if (resetNetwork) {
             assignedNetworkId = null
@@ -132,11 +131,28 @@ class TaskBatch(
      * that the player can resolve — the batch should retry indefinitely.
      */
     fun releaseWithoutRetry() {
-        currentIndex = 0
         assignedBeeId = null
-        tasks.forEach { it.release() }
-        status = TaskStatus.PENDING
+        resumeFromUnfinished()
+        status = if (getRemainingTasks().isEmpty()) TaskStatus.COMPLETED else TaskStatus.PENDING
         // Keep assignedNetworkId so the same network picks it up again
+    }
+
+    /** Back to pending after a reload: the bee working on it is gone, but finished tasks stay done. */
+    internal fun resetForReload() {
+        assignedBeeId = null
+        assignedNetworkId = null
+        startedAtTick = 0L
+        resumeFromUnfinished()
+        status = TaskStatus.PENDING
+    }
+
+    /**
+     * Puts the unfinished tasks back and continues from the first of them. Finished tasks stay done,
+     * so a batch released halfway, e.g. when the server stops while a bee is out, never repeats work.
+     */
+    private fun resumeFromUnfinished() {
+        tasks.filter { it.status != TaskStatus.COMPLETED }.forEach { it.release() }
+        currentIndex = tasks.indexOfFirst { it.status != TaskStatus.COMPLETED }.takeIf { it >= 0 } ?: tasks.size
     }
 
     fun assignToBee(beeId: UUID, gameTime: Long) {

@@ -5,6 +5,7 @@ import de.devin.cbbees.content.domain.action.impl.DropOffItemsAction
 import de.devin.cbbees.content.domain.action.impl.PickupItemsAction
 import de.devin.cbbees.content.domain.action.impl.PlaceBeltAction
 import de.devin.cbbees.content.domain.action.impl.PlaceBlockAction
+import de.devin.cbbees.content.domain.action.impl.PlaceEntityAction
 import de.devin.cbbees.content.domain.action.impl.PlaceFluidAction
 import de.devin.cbbees.content.domain.action.impl.RemoveBlockAction
 import net.minecraft.core.HolderLookup
@@ -31,6 +32,7 @@ object BeeActionSerializer {
     private const val DROP_OFF = "drop_off"
     private const val PICKUP = "pickup"
     private const val PLACE_FLUID = "place_fluid"
+    private const val PLACE_ENTITY = "place_entity"
 
     fun save(action: BeeAction, registries: HolderLookup.Provider): CompoundTag {
         val tag = CompoundTag()
@@ -59,6 +61,10 @@ object BeeActionSerializer {
                 tag.putString(TYPE_KEY, PLACE_FLUID)
                 tag.put(DATA_KEY, action.save(registries))
             }
+            is PlaceEntityAction -> {
+                tag.putString(TYPE_KEY, PLACE_ENTITY)
+                tag.put(DATA_KEY, action.save(registries))
+            }
             else -> {
                 val codec = codecs.values.firstOrNull { it.type.isInstance(action) }
                     ?: throw IllegalArgumentException("Unknown BeeAction type: ${action::class}")
@@ -82,6 +88,7 @@ object BeeActionSerializer {
             DROP_OFF -> DropOffItemsAction.load(data)
             PICKUP -> PickupItemsAction.load(data)
             PLACE_FLUID -> PlaceFluidAction.load(data, registries)
+            PLACE_ENTITY -> PlaceEntityAction.load(data, registries)
             else -> codecs[type]?.load(data, registries)
         }
     }

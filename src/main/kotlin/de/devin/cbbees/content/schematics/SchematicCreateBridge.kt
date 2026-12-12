@@ -5,6 +5,7 @@ import com.simibubi.create.AllBlocks
 import com.simibubi.create.AllItems
 import com.simibubi.create.content.schematics.SchematicPrinter
 import com.simibubi.create.content.schematics.requirement.ItemRequirement
+import com.simibubi.create.content.schematics.requirement.ItemRequirement.ItemUseType
 import com.simibubi.create.foundation.utility.BlockHelper
 import com.simibubi.create.content.kinetics.belt.BeltBlock
 import com.simibubi.create.content.kinetics.belt.BeltBlockEntity
@@ -13,12 +14,16 @@ import de.devin.cbbees.CreateBuzzyBeez
 import de.devin.cbbees.config.CBBeesConfig
 import de.devin.cbbees.content.bee.server.BeeType
 import de.devin.cbbees.content.bee.server.ServerBeeData
+import de.devin.cbbees.content.domain.action.impl.PlaceEntityAction
+import de.devin.cbbees.content.domain.action.impl.PlaceEntityAction.Companion.hasMatching
 import de.devin.cbbees.content.domain.job.BeeJob
 import de.devin.cbbees.content.domain.task.BeeTask
 import de.devin.cbbees.content.domain.task.TaskBatch
 import de.devin.cbbees.util.ServerTickScheduler
 import net.minecraft.core.BlockPos
 import net.minecraft.core.Direction
+import net.minecraft.world.entity.Entity
+import net.minecraft.world.item.Item
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.level.Level
 import net.minecraft.world.level.block.LiquidBlock
@@ -47,6 +52,8 @@ class SchematicCreateBridge(
     private var isLoaded = false
     private var schematicStack: ItemStack = ItemStack.EMPTY
     private val handledPositions = mutableSetOf<BlockPos>()
+    /** Entities that wear a tool down, by tools, waiting to be grouped into runs; see [addToolRuns]. */
+    private val toolEntities = mutableMapOf<List<Item>, MutableList<PlaceEntityAction>>()
 
     /**
      * Load a schematic from an ItemStack (Create's SchematicItem)
@@ -121,6 +128,7 @@ class SchematicCreateBridge(
         }
 
         handledPositions.clear()
+        toolEntities.clear()
         val batches = mutableListOf<TaskBatch>()
         var processed = 0
 
@@ -129,6 +137,7 @@ class SchematicCreateBridge(
             processCurrentBlock(job, batches)
         }
 
+        addToolRuns(job, batches)
         return batches
     }
 
@@ -155,6 +164,7 @@ class SchematicCreateBridge(
         }
 
         handledPositions.clear()
+        toolEntities.clear()
         val batches = mutableListOf<TaskBatch>()
 
         fun processChunk() {
@@ -173,6 +183,7 @@ class SchematicCreateBridge(
             if (hasMore) {
                 ServerTickScheduler.nextTick { processChunk() }
             } else {
+                addToolRuns(job, batches)
                 onComplete(batches)
             }
         }
@@ -215,9 +226,36 @@ class SchematicCreateBridge(
             } else {
                 handleRegularBlock(pos, state, blockEntity, items, job, batches)
             }
-        }, { _, _ ->
-            // TODO Add entity handling (armor stands, item frames, etc.)
-        })
+        }, { _, entity -> handleEntity(entity, requirement, job, batches) })
+    }
+
+    private fun handleEntity(entity: Entity, requirement: ItemRequirement, job: BeeJob, batches: MutableList<TaskBatch>) {
+        if (requirement.isInvalid || level.hasMatching(entity)) return
+        val (toolRequirements, itemRequirements) = requirement.requiredItems.partition { it.usage == ItemUseType.DAMAGE }
+        val tools = toolRequirements.map { it.stack.item }.distinct()
+        val action = PlaceEntityAction.of(entity, itemRequirements.map(::stackFor), tools) ?: return
+
+        if (tools.isEmpty()) {
+            batches.add(TaskBatch(listOf(BeeTask(action, job)), job, action.pos, BlockPlacementClassifier.ENTITY_PLACEMENT_PHASE))
+        } else {
+            toolEntities.getOrPut(tools, ::mutableListOf) += action
+        }
+    }
+
+    /**
+     * Tools like Super Glue lose one use per entity, like on the Schematicannon, instead of being used up.
+     * A bee takes one tool along for up to [TOOL_USES_PER_RUN] entities, then brings it back to storage.
+     */
+    private fun addToolRuns(job: BeeJob, batches: MutableList<TaskBatch>) {
+        toolEntities.values.forEach { actions ->
+            actions.sortedWith(compareBy({ it.pos.y }, { it.pos.x }, { it.pos.z }))
+                .chunked(TOOL_USES_PER_RUN)
+                .forEach { run ->
+                    val tasks = run.map { BeeTask(it, job) } + BeeTask.dropOff(fallbackPos = run.last().pos, job = job)
+                    batches.add(TaskBatch(tasks, job, run.first().pos, BlockPlacementClassifier.ENTITY_PLACEMENT_PHASE))
+                }
+        }
+        toolEntities.clear()
     }
 
     private fun clearSpot(pos: BlockPos, existing: BlockState, job: BeeJob, batches: MutableList<TaskBatch>) {
@@ -357,20 +395,17 @@ class SchematicCreateBridge(
     private fun getItemsFromRequirement(requirement: ItemRequirement): List<ItemStack> {
         if (requirement.isInvalid) return emptyList()
 
-        val items = mutableListOf<ItemStack>()
+        return requirement.requiredItems.map(::stackFor)
+    }
 
-        // Mirror Create's matching: only StrictNbtStackRequirement compares components.
-        // Plain StackRequirements (e.g. a configured list filter) accept any stack of the item,
-        // the configuration itself is restored from the block entity tag on placement.
-        requirement.requiredItems.forEach { reqItem ->
-            val stack = reqItem.stack
-            items.add(
-                if (reqItem is ItemRequirement.StrictNbtStackRequirement) stack.copy()
-                else ItemStack(stack.item, stack.count)
-            )
-        }
-
-        return items
+    /**
+     * Mirrors Create's matching: only StrictNbtStackRequirement compares components.
+     * Plain StackRequirements (e.g. a configured list filter) accept any stack of the item,
+     * the configuration itself is restored from the block entity tag on placement.
+     */
+    private fun stackFor(requirement: ItemRequirement.StackRequirement): ItemStack {
+        val stack = requirement.stack
+        return if (requirement is ItemRequirement.StrictNbtStackRequirement) stack.copy() else ItemStack(stack.item, stack.count)
     }
 
 
@@ -524,6 +559,9 @@ class SchematicCreateBridge(
     }
 
     companion object {
+        /** Entities one bee works through with a single tool before bringing it back. */
+        private const val TOOL_USES_PER_RUN = 16
+
         private fun deadlineAfter(budgetMs: Double) = System.nanoTime() + (budgetMs * 1_000_000).toLong()
 
         fun removalBatch(pos: BlockPos, state: BlockState, maxY: Int, job: BeeJob): TaskBatch {

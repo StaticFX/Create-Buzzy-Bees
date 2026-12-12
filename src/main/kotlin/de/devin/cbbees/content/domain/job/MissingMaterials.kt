@@ -3,6 +3,7 @@ package de.devin.cbbees.content.domain.job
 import com.simibubi.create.content.logistics.BigItemStack
 import com.simibubi.create.content.schematics.cannon.MaterialChecklist
 import de.devin.cbbees.content.domain.action.ItemConsumingAction
+import de.devin.cbbees.content.domain.action.ToolUsingAction
 import de.devin.cbbees.content.domain.network.BeeNetwork
 import de.devin.cbbees.content.domain.task.BeeTask
 import de.devin.cbbees.content.domain.task.TaskStatus
@@ -51,6 +52,15 @@ object MissingMaterials {
             .mapNotNull { it.storage() }
             .forEach { storage ->
                 required.forEach { checklist.gathered.mergeInt(it.stack.item, storage.count(it.stack), Integer::sum) }
+            }
+
+        // A tool is worn down, not used up, so one with durability left covers every use
+        tasks.asSequence()
+            .flatMap { (it.action as? ToolUsingAction)?.tools.orEmpty() }
+            .distinct()
+            .forEach { tool ->
+                checklist.required.mergeInt(tool, 1, Integer::sum)
+                if (network?.findTool(tool) != null) checklist.gathered.mergeInt(tool, 1, Integer::sum)
             }
 
         return checklist

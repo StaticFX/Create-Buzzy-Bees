@@ -69,22 +69,7 @@ object GlobalJobPool : JobPool {
         for (job in jobBacklog) {
             if (job.status == JobStatus.COMPLETED || job.status == JobStatus.CANCELLED) continue
             for (batch in job.batches) {
-                if (batch.status == TaskStatus.IN_PROGRESS || batch.status == TaskStatus.PICKED) {
-                    batch.assignedBeeId = null
-                    batch.assignedNetworkId = null
-                    batch.restoreState(
-                        status = TaskStatus.PENDING,
-                        retryCount = batch.retryCount,
-                        lastReleasedTick = batch.lastReleasedTick,
-                        startedAtTick = 0L,
-                        currentIndex = 0
-                    )
-                    batch.tasks.forEach { task ->
-                        if (task.status == TaskStatus.IN_PROGRESS || task.status == TaskStatus.PICKED) {
-                            task.release()
-                        }
-                    }
-                }
+                if (batch.status == TaskStatus.IN_PROGRESS || batch.status == TaskStatus.PICKED) batch.resetForReload()
             }
         }
         savedData?.setDirty()
@@ -111,22 +96,7 @@ object GlobalJobPool : JobPool {
             val job = BeeJob.load(jobList.getCompound(i), registries, server) ?: continue
             // Reset any in-progress batches since bees don't persist
             for (batch in job.batches) {
-                if (batch.status == TaskStatus.IN_PROGRESS || batch.status == TaskStatus.PICKED) {
-                    batch.assignedBeeId = null
-                    batch.assignedNetworkId = null
-                    batch.restoreState(
-                        status = TaskStatus.PENDING,
-                        retryCount = batch.retryCount,
-                        lastReleasedTick = batch.lastReleasedTick,
-                        startedAtTick = 0L,
-                        currentIndex = 0
-                    )
-                    batch.tasks.forEach { task ->
-                        if (task.status == TaskStatus.IN_PROGRESS || task.status == TaskStatus.PICKED) {
-                            task.release()
-                        }
-                    }
-                }
+                if (batch.status == TaskStatus.IN_PROGRESS || batch.status == TaskStatus.PICKED) batch.resetForReload()
             }
             // Ensure job status is compatible with reload
             if (job.status != JobStatus.COMPLETED && job.status != JobStatus.CANCELLED) {

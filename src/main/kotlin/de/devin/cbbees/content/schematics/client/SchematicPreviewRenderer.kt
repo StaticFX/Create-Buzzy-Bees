@@ -306,6 +306,20 @@ object SchematicPreviewRenderer {
             }
         }
 
+        // Entities like Super Glue, item frames and armor stands. Tools such as glue are worn down, not used up, so one covers them all
+        val tools = mutableSetOf<Item>()
+        for (entity in level.entityList) {
+            val requirement = ItemRequirement.of(entity)
+            if (requirement.isEmpty || requirement.isInvalid) continue
+
+            for (stackReq in requirement.requiredItems) {
+                val stack = stackReq.stack
+                if (stackReq.usage == ItemRequirement.ItemUseType.DAMAGE) tools += stack.item
+                else counts.merge(stack.item, stack.count, Int::plus)
+            }
+        }
+        tools.forEach { counts.merge(it, 1, Int::plus) }
+
         val items = counts.entries
             .sortedByDescending { it.value }
             .map { (item, count) -> ItemStack(item).let { MaterialEntry(it, "x$count", it.hoverName, compactCount(count)) } }
