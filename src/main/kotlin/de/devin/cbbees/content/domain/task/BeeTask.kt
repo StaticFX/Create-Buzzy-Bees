@@ -4,12 +4,10 @@ import de.devin.cbbees.content.domain.action.BeeAction
 import de.devin.cbbees.content.domain.action.BeeActionSerializer
 import de.devin.cbbees.content.domain.action.impl.DropOffItemsAction
 import de.devin.cbbees.content.domain.action.impl.PickupItemsAction
-import de.devin.cbbees.content.domain.action.impl.PlaceBeltAction
 import de.devin.cbbees.content.domain.action.impl.PlaceBlockAction
 import de.devin.cbbees.content.domain.action.impl.PlaceFluidAction
 import de.devin.cbbees.content.domain.action.impl.RemoveBlockAction
 import de.devin.cbbees.content.domain.job.BeeJob
-import com.simibubi.create.content.kinetics.belt.BeltBlockEntity
 import net.minecraft.core.BlockPos
 import net.minecraft.core.HolderLookup
 import net.minecraft.nbt.CompoundTag
@@ -101,24 +99,6 @@ data class BeeTask(
 
         fun placeFluid(pos: BlockPos, fluid: FluidStack, priority: Int = 0, job: BeeJob): BeeTask {
             return BeeTask(PlaceFluidAction(pos, fluid), job, priority)
-        }
-
-        /**
-         * Create a belt placement task using Create's BeltConnector flow.
-         */
-        fun belt(
-            controllerPos: BlockPos,
-            endPos: BlockPos,
-            chain: List<BlockPos>,
-            chainStates: List<BlockState>,
-            casings: List<BeltBlockEntity.CasingType>,
-            covers: List<Boolean>,
-            items: List<ItemStack>,
-            priority: Int = 0,
-            job: BeeJob
-        ): BeeTask {
-            val action = PlaceBeltAction(controllerPos, endPos, chain, chainStates, casings, covers, items)
-            return BeeTask(action, job, priority)
         }
 
         /**

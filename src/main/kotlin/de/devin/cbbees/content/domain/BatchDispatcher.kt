@@ -1,6 +1,7 @@
 package de.devin.cbbees.content.domain
 
 import de.devin.cbbees.compat.sable.worldDistanceSqr
+import de.devin.cbbees.config.CBBeesConfig
 import de.devin.cbbees.content.bee.server.BeeType
 import de.devin.cbbees.content.domain.action.ItemConsumingAction
 import de.devin.cbbees.content.domain.action.ToolUsingAction
@@ -70,6 +71,7 @@ object BatchDispatcher {
      * @return how many bees were sent out
      */
     fun dispatch(jobs: List<BeeJob>, networks: List<BeeNetwork>, limit: Int): Int {
+        if (CBBeesConfig.beesPaused) return 0
         val open = jobs.filter { it.status == JobStatus.IN_PROGRESS && (it.pendingBatches.isNotEmpty() || it.parkedBatches.isNotEmpty()) }
         if (open.isEmpty()) return 0
 

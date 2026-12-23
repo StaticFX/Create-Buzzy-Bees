@@ -1,5 +1,6 @@
 package de.devin.cbbees.network
 
+import de.devin.cbbees.config.CBBeesConfig
 import de.devin.cbbees.content.bee.debug.BeeDebug
 import de.devin.cbbees.content.bee.flight.checkpoint.ActionThrottle
 import de.devin.cbbees.content.bee.server.ServerBeeManager
@@ -43,9 +44,11 @@ object CCRServerEvents {
 
         ActionThrottle.adjust(server.averageTickTimeNanos)
 
+        val beesPaused = CBBeesConfig.beesPaused
+
         profiler.push("beeManager")
         ServerBeeManager.init(overworld)
-        ServerBeeManager.tickAll(overworld, gameTime)
+        if (!beesPaused) ServerBeeManager.tickAll(overworld, gameTime)
         profiler.pop()
 
         profiler.push("jobPoolInit")
@@ -69,13 +72,15 @@ object CCRServerEvents {
             GlobalJobPool.tick(gameTime)
             profiler.pop()
 
-            profiler.push("transportDispatcher")
-            TransportDispatcher.tick()
-            profiler.pop()
+            if (!beesPaused) {
+                profiler.push("transportDispatcher")
+                TransportDispatcher.tick()
+                profiler.pop()
 
-            profiler.push("materialRequests")
-            MaterialRequests.tick(gameTime)
-            profiler.pop()
+                profiler.push("materialRequests")
+                MaterialRequests.tick(gameTime)
+                profiler.pop()
+            }
 
             profiler.push("reservationCleanup")
             ServerBeeNetworkManager.getNetworks().forEach { it.cleanupReservations(gameTime) }

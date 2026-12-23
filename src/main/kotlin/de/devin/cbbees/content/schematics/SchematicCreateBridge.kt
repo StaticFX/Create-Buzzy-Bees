@@ -2,18 +2,17 @@ package de.devin.cbbees.content.schematics
 
 import com.simibubi.create.AllDataComponents
 import com.simibubi.create.AllBlocks
-import com.simibubi.create.AllItems
 import com.simibubi.create.content.schematics.SchematicPrinter
 import com.simibubi.create.content.schematics.requirement.ItemRequirement
 import com.simibubi.create.content.schematics.requirement.ItemRequirement.ItemUseType
 import com.simibubi.create.foundation.utility.BlockHelper
 import com.simibubi.create.content.kinetics.belt.BeltBlock
 import com.simibubi.create.content.kinetics.belt.BeltBlockEntity
-import com.simibubi.create.content.kinetics.belt.BeltPart
 import de.devin.cbbees.CreateBuzzyBeez
 import de.devin.cbbees.config.CBBeesConfig
 import de.devin.cbbees.content.bee.server.BeeType
 import de.devin.cbbees.content.bee.server.ServerBeeData
+import de.devin.cbbees.content.domain.action.impl.PlaceBeltAction
 import de.devin.cbbees.content.domain.action.impl.PlaceEntityAction
 import de.devin.cbbees.content.domain.action.impl.PlaceEntityAction.Companion.hasMatching
 import de.devin.cbbees.content.domain.job.BeeJob
@@ -21,13 +20,11 @@ import de.devin.cbbees.content.domain.task.BeeTask
 import de.devin.cbbees.content.domain.task.TaskBatch
 import de.devin.cbbees.util.ServerTickScheduler
 import net.minecraft.core.BlockPos
-import net.minecraft.core.Direction
 import net.minecraft.world.entity.Entity
 import net.minecraft.world.item.Item
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.level.Level
 import net.minecraft.world.level.block.LiquidBlock
-import net.minecraft.world.level.block.RotatedPillarBlock
 import net.minecraft.world.level.block.entity.BlockEntity
 import net.minecraft.world.level.block.state.BlockState
 import net.neoforged.neoforge.fluids.FluidStack
@@ -447,115 +444,12 @@ class SchematicCreateBridge(
         if (beltBE == null || !beltBE.isController) return
 
         val beltWorld = beltBE.level ?: level
-        val controllerPos = beltBE.controller ?: pos
-        val chain = BeltBlock.getBeltChain(beltWorld, controllerPos)
+        val chain = BeltBlock.getBeltChain(beltWorld, beltBE.controller ?: pos)
         if (chain.isEmpty()) return
 
-        val beltAxis = state.getValue(BeltBlock.HORIZONTAL_FACING).axis
-
-        val startDir = chain.getOrNull(1)?.let { it.subtract(chain.first()) }
-        val endDir = chain.getOrNull(chain.size - 1)?.let { last ->
-            chain.getOrNull(chain.size - 2)?.let { prev -> last.subtract(prev) }
-        }
-
-        val startShaftPos = startDir?.let { chain.first() }
-        val endShaftPos = endDir?.let { chain.last() }
-
-        val chainStates = chain.map { beltWorld.getBlockState(it) }
-        val casings = mutableListOf<BeltBlockEntity.CasingType>()
-        val covers = mutableListOf<Boolean>()
-        chain.forEach { chainPos ->
-            val segment = beltWorld.getBlockEntity(chainPos) as? BeltBlockEntity
-            casings.add(segment?.casing ?: BeltBlockEntity.CasingType.NONE)
-            covers.add(segment?.covered ?: false)
-        }
-
-        val priority = BlockPlacementClassifier.calculatePriority(pos, state)
-        val startItems = mutableListOf<ItemStack>()
-        val endItems = mutableListOf<ItemStack>()
-
-        val startShaftTask = startShaftPos?.let { shaftPos ->
-            createShaftTaskIfPresent(beltWorld, shaftPos, beltAxis, priority, job, startItems)
-        }
-
-        val endShaftTask = endShaftPos?.let { shaftPos ->
-            createShaftTaskIfPresent(beltWorld, shaftPos, beltAxis, priority, job, endItems)
-        }
-
-        // Create shaft tasks for middle pulley positions (shafts inside belts)
-        // BeltConnectorItem.createBelts checks for existing shafts at middle positions
-        // and converts them to PULLEY parts — we need to place those shafts first
-        val middleShaftTasks = mutableListOf<BeeTask>()
-        for (i in 1 until chain.size - 1) {
-            val chainPos = chain[i]
-            val chainState = chainStates[i]
-            if (AllBlocks.BELT.has(chainState)
-                && chainState.hasProperty(BeltBlock.PART)
-                && chainState.getValue(BeltBlock.PART) == BeltPart.PULLEY
-            ) {
-                val pulleyItems = mutableListOf<ItemStack>()
-                val shaftTask = createShaftTaskIfPresent(beltWorld, chainPos, beltAxis, priority, job, pulleyItems)
-                if (shaftTask != null) {
-                    middleShaftTasks.add(shaftTask)
-                }
-            }
-        }
-
-        val beltItem = ItemStack(AllItems.BELT_CONNECTOR.get(), 1)
-
-        val buildTask = BeeTask.belt(
-            controllerPos = chain.first(),
-            endPos = chain.last(),
-            chain = chain,
-            chainStates = chainStates,
-            casings = casings,
-            covers = covers,
-            items = listOf(beltItem),
-            priority = priority,
-            job = job
-        )
-
-        val tasksInBatch = listOfNotNull(startShaftTask, endShaftTask) + middleShaftTasks + buildTask
-
+        val buildTask = BeeTask(PlaceBeltAction.fromChain(beltWorld, chain), job, BlockPlacementClassifier.calculatePriority(pos, state))
         handledPositions.addAll(chain)
-        if (startShaftTask != null) startShaftPos.let(handledPositions::add)
-        if (endShaftTask != null) endShaftPos.let(handledPositions::add)
-
-        batches.add(TaskBatch(tasksInBatch, job, buildTask.targetPos, BlockPlacementClassifier.PLACEMENT_PHASE))
-    }
-
-    private fun createShaftTaskIfPresent(
-        beltWorld: Level,
-        shaftPos: BlockPos,
-        beltAxis: Direction.Axis,
-        priority: Int,
-        job: BeeJob,
-        itemCollector: MutableList<ItemStack>
-    ): BeeTask? {
-        val existingState = beltWorld.getBlockState(shaftPos)
-        val baseShaftState = if (AllBlocks.SHAFT.has(existingState)) existingState else AllBlocks.SHAFT.defaultState
-
-        val shaftAxis = when (beltAxis) {
-            Direction.Axis.X -> Direction.Axis.Z
-            Direction.Axis.Z -> Direction.Axis.X
-            else -> beltAxis
-        }
-
-        val shaftState = baseShaftState.setValue(RotatedPillarBlock.AXIS, shaftAxis)
-        if (!AllBlocks.SHAFT.has(shaftState)) return null
-
-        val shaftItem = ItemStack(shaftState.block)
-        if (!shaftItem.isEmpty) itemCollector.add(shaftItem)
-
-        val shaftTag = prepareBlockEntityData(shaftState, beltWorld.getBlockEntity(shaftPos))
-        return BeeTask.place(
-            pos = shaftPos,
-            state = shaftState,
-            items = itemCollector,
-            priority = priority,
-            tag = shaftTag,
-            job = job
-        )
+        batches.add(TaskBatch(listOf(buildTask), job, buildTask.targetPos, BlockPlacementClassifier.PLACEMENT_PHASE))
     }
 
     companion object {

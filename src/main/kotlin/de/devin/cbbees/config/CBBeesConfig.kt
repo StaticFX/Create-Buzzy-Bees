@@ -6,6 +6,10 @@ object CBBeesConfig {
     val SPEC: ModConfigSpec
 
     val debugLogging: ModConfigSpec.BooleanValue
+    val pauseBees: ModConfigSpec.BooleanValue
+
+    /** True while [pauseBees] freezes all bee activity. */
+    val beesPaused: Boolean get() = SPEC.isLoaded && pauseBees.get()
 
     // Features
     val enableExternalBrowser: ModConfigSpec.BooleanValue
@@ -323,6 +327,14 @@ object CBBeesConfig {
         debugLogging = builder
             .comment("Log detailed bee, job and network activity. Only useful when tracking down a problem; very noisy with many bees.")
             .define("debugLogging", false)
+
+        pauseBees = builder
+            .comment(
+                "Freeze all bee activity: bees stop where they are, no new bees fly out and no work is handed out.",
+                "Jobs and bees stay saved, and /cbbees jobs and /cbbees bees keep working.",
+                "Use it to start a world whose bees crash the server, cancel the broken job, then turn it back off."
+            )
+            .define("pauseBees", false)
 
         builder.pop()
 

@@ -18,7 +18,7 @@ import net.minecraft.world.level.levelgen.structure.BoundingBox
  */
 fun BeeJob.toClientInfo(server: MinecraftServer, stall: Stall?, unreachable: Unreachable? = null) = ClientJobInfo(
     jobId = jobId,
-    name = jobId.toString().substring(0, 6).uppercase(),
+    name = shortId,
     status = status.name,
     completed = tasks.count { it.status == TaskStatus.COMPLETED },
     total = tasks.size,

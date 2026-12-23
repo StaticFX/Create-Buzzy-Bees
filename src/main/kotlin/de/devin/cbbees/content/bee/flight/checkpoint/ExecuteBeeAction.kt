@@ -1,5 +1,6 @@
 package de.devin.cbbees.content.bee.flight.checkpoint
 
+import de.devin.cbbees.CreateBuzzyBeez
 import de.devin.cbbees.config.CBBeesConfig
 import de.devin.cbbees.content.bee.flight.CheckpointAction
 import de.devin.cbbees.content.bee.flight.FlightPlanComputer
@@ -39,10 +40,20 @@ class ExecuteBeeAction(
 
         if (!ActionThrottle.canExecute(gameTime)) return false
 
-        val done = ActionThrottle.measure {
-            JobHistoryRecorder.execute(level, task.job, beeAction) {
-                beeAction.execute(level, bee, bee.getBeeContext())
+        val done = try {
+            ActionThrottle.measure {
+                JobHistoryRecorder.execute(level, task.job, beeAction) {
+                    beeAction.execute(level, bee, bee.getBeeContext())
+                }
             }
+        } catch (e: Exception) {
+            CreateBuzzyBeez.LOGGER.error(
+                "Bee action {} at {} in job {} threw, skipping it",
+                beeAction::class.simpleName, beeAction.pos, task.job.jobId, e
+            )
+            task.cancel()
+            moveOn(bee, level, gameTime)
+            return true
         }
 
         if (done) {
@@ -52,8 +63,7 @@ class ExecuteBeeAction(
             bee.consumeSpring(drain)
 
             task.complete()
-            bee.currentTask?.advance()
-            rewindIfExhausted(bee, level, gameTime)
+            moveOn(bee, level, gameTime)
         } else {
             failTicks++
             // If the action fails repeatedly (e.g., missing materials at placement),
@@ -63,8 +73,9 @@ class ExecuteBeeAction(
         return done
     }
 
-    private fun rewindIfExhausted(bee: ServerBeeData, level: ServerLevel, gameTime: Long) {
+    private fun moveOn(bee: ServerBeeData, level: ServerLevel, gameTime: Long) {
         val batch = bee.currentTask ?: return
+        batch.advance()
         if (bee.springTension > 0f || batch.getRemainingTasks().isEmpty()) return
         ServerBeeManager.redirect(bee, FlightPlanComputer.forRewind(bee, batch, level), gameTime)
     }

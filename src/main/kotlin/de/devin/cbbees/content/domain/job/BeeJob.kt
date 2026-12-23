@@ -210,6 +210,9 @@ data class BeeJob(
 
     fun displayName(): Component = jobDisplayName(schematicPlacement, jobType)
 
+    /** The short name players see for this job, in the job screens and in commands. */
+    val shortId: String get() = jobId.toString().substring(0, 6).uppercase()
+
     /**
      * Marks this job as completed.
      */

@@ -5,6 +5,8 @@ import com.simibubi.create.foundation.item.ItemDescription
 import com.simibubi.create.foundation.item.KineticStats
 import com.simibubi.create.foundation.item.TooltipModifier
 import de.devin.cbbees.compat.ae2.AE2Compat
+import de.devin.cbbees.content.admin.BeeAdminCommand
+import de.devin.cbbees.content.bee.debug.BeeDebugCommand
 import de.devin.cbbees.compat.immersiveengineering.ImmersiveEngineeringCompat
 import de.devin.cbbees.compat.refinedstorage.RefinedStorageCompat
 import de.devin.cbbees.compat.sable.SableCompat
@@ -213,7 +215,8 @@ object CreateBuzzyBeez {
         }
 
         NeoForge.EVENT_BUS.addListener<RegisterCommandsEvent> {
-            de.devin.cbbees.content.bee.debug.BeeDebugCommand.register(it.dispatcher)
+            BeeDebugCommand.register(it.dispatcher)
+            BeeAdminCommand.register(it.dispatcher)
         }
 
         // Register server-side event handlers on the NeoForge event bus

@@ -441,6 +441,8 @@ object ServerBeeManager {
 
     fun getBee(id: UUID): ServerBeeData? = bees[id]
 
+    fun allBees(): List<ServerBeeData> = bees.values.toList()
+
     // Bees are ephemeral — not persisted to NBT. On shutdown, items are
     // dropped and tasks released. Hives respawn bees when they find pending work.
 }

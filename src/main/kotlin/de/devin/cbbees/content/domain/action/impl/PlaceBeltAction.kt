@@ -7,6 +7,7 @@ import com.simibubi.create.content.kinetics.belt.BeltBlockEntity
 import com.simibubi.create.content.kinetics.belt.BeltPart
 import com.simibubi.create.content.kinetics.belt.BeltSlope
 import com.simibubi.create.content.kinetics.belt.item.BeltConnectorItem
+import com.simibubi.create.content.kinetics.simpleRelays.ShaftBlock
 import de.devin.cbbees.content.bee.server.BeeWorker
 import de.devin.cbbees.content.domain.action.BeeAction
 import de.devin.cbbees.content.domain.history.BlockSnapshot
@@ -31,9 +32,12 @@ import net.minecraft.world.level.block.state.BlockState
 /**
  * Places an entire Create belt using the same flow as Schematicannon/BeltConnectorItem.
  *
- * This action consumes the required items (shaft + belt connector) from the bee,
- * calls [BeltConnectorItem.createBelts] to construct the full chain, and then reapplies
- * casing/cover data captured from the schematic.
+ * This action places its own end and pulley [shafts], consumes the required items (shafts +
+ * belt connector) from the bee, calls [BeltConnectorItem.createBelts] to construct the full chain,
+ * and then reapplies casing/cover data captured from the schematic.
+ *
+ * Like the Belt Connector item, it only builds when both ends will be shafts: [BeltConnectorItem.createBelts]
+ * reads the start shaft's axis unchecked and crashes the server on anything else.
  */
 class PlaceBeltAction(
     override val pos: BlockPos,
@@ -52,8 +56,8 @@ class PlaceBeltAction(
     override fun execute(level: Level, worker: BeeWorker, context: BeeContext): Boolean {
         // Never replace a Mechanical Beehive — abort belt if any position overlaps
         if (chain.any { level.getBlockEntity(it) is BeeHive }) return true
-
-        consumeItems(worker)
+        if (!endsWillBeShafts(level)) return false
+        if (!consumeItems(worker)) return false
 
         shafts.forEach { (shaftPos, shaftState) ->
             if (!AllBlocks.SHAFT.has(level.getBlockState(shaftPos))) level.setBlockAndUpdate(shaftPos, shaftState)
@@ -91,6 +95,9 @@ class PlaceBeltAction(
 
         return true
     }
+
+    private fun endsWillBeShafts(level: Level) =
+        listOf(pos, end).all { it in shafts || ShaftBlock.isShaft(level.getBlockState(it)) }
 
     override fun inversion(pos: BlockPos, before: BlockSnapshot) = before.restoreAt(pos)
 
@@ -204,9 +211,11 @@ class PlaceBeltAction(
 
         private const val MAX_CHAIN_STEPS = 256
 
-        fun capture(level: Level, pos: BlockPos): PlaceBeltAction? {
-            val chain = chainAt(level, pos)
-            if (chain.isEmpty()) return null
+        fun capture(level: Level, pos: BlockPos): PlaceBeltAction? =
+            chainAt(level, pos).takeIf { it.isNotEmpty() }?.let { fromChain(level, it) }
+
+        /** Rebuilds the belt [chain] as it stands in [level], including the shafts at its ends and pulleys. */
+        fun fromChain(level: Level, chain: List<BlockPos>): PlaceBeltAction {
             val states = chain.map(level::getBlockState)
             val segments = chain.map { level.getBlockEntity(it) as? BeltBlockEntity }
             val shafts = chain.zip(states)
